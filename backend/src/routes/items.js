@@ -2,28 +2,34 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const router = express.Router();
+const { validate } = require('../middleware/validation');
+const {
+  createItemSchema,
+  updateItemSchema,
+  getItemsQuerySchema,
+  itemIdParamSchema
+} = require('../schemas/itemSchemas');
+
 const DATA_PATH = path.join(__dirname, '../../../data/items.json');
 
-// Utility to read data (intentionally sync to highlight blocking issue)
-function readData() {
-  const raw = fs.readFileSync(DATA_PATH);
+async function readData() {
+  const raw = await fs.promises.readFile(DATA_PATH);
   return JSON.parse(raw);
 }
 
 // GET /api/items
-router.get('/', (req, res, next) => {
+router.get('/', validate({ query: getItemsQuerySchema }), async (req, res, next) => {
   try {
-    const data = readData();
+    const data = await readData();
     const { limit, q } = req.query;
     let results = data;
 
     if (q) {
-      // Simple substring search (sub‑optimal)
       results = results.filter(item => item.name.toLowerCase().includes(q.toLowerCase()));
     }
 
     if (limit) {
-      results = results.slice(0, parseInt(limit));
+      results = results.slice(0, limit);
     }
 
     res.json(results);
@@ -33,10 +39,10 @@ router.get('/', (req, res, next) => {
 });
 
 // GET /api/items/:id
-router.get('/:id', (req, res, next) => {
+router.get('/:id', validate({ params: itemIdParamSchema }), async (req, res, next) => {
   try {
-    const data = readData();
-    const item = data.find(i => i.id === parseInt(req.params.id));
+    const data = await readData();
+    const item = data.find(i => i.id === req.params.id);
     if (!item) {
       const err = new Error('Item not found');
       err.status = 404;
@@ -49,15 +55,39 @@ router.get('/:id', (req, res, next) => {
 });
 
 // POST /api/items
-router.post('/', (req, res, next) => {
+router.post('/', validate({ body: createItemSchema }), async (req, res, next) => {
   try {
-    // TODO: Validate payload (intentional omission)
     const item = req.body;
-    const data = readData();
+    const data = await readData();
     item.id = Date.now();
     data.push(item);
-    fs.writeFileSync(DATA_PATH, JSON.stringify(data, null, 2));
+    await fs.promises.writeFile(DATA_PATH, JSON.stringify(data, null, 2));
     res.status(201).json(item);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/items/:id
+router.put('/:id', validate({
+  params: itemIdParamSchema,
+  body: updateItemSchema
+}), async (req, res, next) => {
+  try {
+    const data = await readData();
+    const itemIndex = data.findIndex(i => i.id === req.params.id);
+
+    if (itemIndex === -1) {
+      const err = new Error('Item not found');
+      err.status = 404;
+      throw err;
+    }
+
+    const updatedItem = { ...data[itemIndex], ...req.body };
+    data[itemIndex] = updatedItem;
+
+    await fs.promises.writeFile(DATA_PATH, JSON.stringify(data, null, 2));
+    res.json(updatedItem);
   } catch (err) {
     next(err);
   }

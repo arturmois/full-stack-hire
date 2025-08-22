@@ -4,11 +4,11 @@ const morgan = require('morgan');
 const itemsRouter = require('./routes/items');
 const statsRouter = require('./routes/stats');
 const cors = require('cors');
-const { getCookie, notFound } = require('./middleware/errorHandler');
+const { notFound, errorHandler } = require('./middleware/errorHandler');
 require("dotenv").config();
 
 const app = express();
-const port = process.env.PORT || 3001;
+const port = process.env.PORT || 5000;
 
 app.use(cors({ origin: 'http://localhost:3000' }));
 // Basic middleware
@@ -21,6 +21,13 @@ app.use('/api/stats', statsRouter);
 
 // Not Found
 app.use('*', notFound);
-getCookie();
 
-app.listen(port, () => console.log('Backend running on http://localhost:' + port));
+// Error Handler
+app.use(errorHandler);
+
+// Only start server if not in test environment
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(port, () => console.log('Backend running on http://localhost:' + port));
+}
+
+module.exports = app;
